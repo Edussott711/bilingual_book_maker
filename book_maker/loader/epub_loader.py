@@ -40,21 +40,36 @@ class EPUBBookLoader(BaseBookLoader):
         temperature=1.0,
         source_lang="auto",
         parallel_workers=1,
+        model_name=None,
+        dry_run=False,
     ):
         self.epub_name = epub_name
         self.new_epub = epub.EpubBook()
+
+        # Build kwargs for translator initialization
+        translator_kwargs = {
+            'api_base': model_api_base,
+            'context_flag': context_flag,
+            'context_paragraph_limit': context_paragraph_limit,
+            'temperature': temperature,
+            'source_lang': source_lang,
+        }
+
+        # Add model_name for OpenRouter
+        if model_name:
+            translator_kwargs['model_name'] = model_name
+
+        # Add prompt config kwargs
+        translator_kwargs.update(prompt_config_to_kwargs(prompt_config))
+
         self.translate_model = model(
             key,
             language,
-            api_base=model_api_base,
-            context_flag=context_flag,
-            context_paragraph_limit=context_paragraph_limit,
-            temperature=temperature,
-            source_lang=source_lang,
-            **prompt_config_to_kwargs(prompt_config),
+            **translator_kwargs,
         )
         self.is_test = is_test
         self.test_num = test_num
+        self.dry_run = dry_run
         self.translate_tags = "p"
         self.exclude_translate_tags = "sup"
         self.allow_navigable_strings = False
@@ -818,6 +833,119 @@ class EPUBBookLoader(BaseBookLoader):
                     time.sleep(2)
                     if time.time() - start_time > 300:  # 5 minutes
                         raise Exception("Batch translation timed out after 5 minutes")
+
+    def analyze_book(self):
+        """Analyze the book and estimate token count and translation cost."""
+        print("\n📊 Analyzing book for translation estimation (Dry Run Mode)...\n")
+
+        all_items = list(self.origin_book.get_items())
+        trans_taglist = self.translate_tags.split(",")
+
+        total_paragraphs = 0
+        total_tokens = 0
+        total_chars = 0
+
+        for item in all_items:
+            if item.get_type() != ITEM_DOCUMENT:
+                continue
+
+            if item.file_name in self.exclude_filelist.split(","):
+                continue
+
+            if self.only_filelist and item.file_name not in self.only_filelist.split(","):
+                continue
+
+            soup = bs(item.content, "html.parser")
+
+            # Count paragraphs with specified tags
+            for tag in trans_taglist:
+                paragraphs = soup.findAll(tag)
+                for p in paragraphs:
+                    text = p.get_text().strip()
+
+                    # Skip empty or non-translatable text
+                    if not text or not_trans(text):
+                        continue
+
+                    total_paragraphs += 1
+                    total_chars += len(text)
+
+                    # Estimate tokens for this paragraph
+                    try:
+                        tokens = num_tokens_from_text(text)
+                        total_tokens += tokens
+                    except Exception:
+                        # Fallback: rough estimation (1 token ≈ 4 chars for English)
+                        total_tokens += len(text) // 4
+
+        # Display statistics
+        print(f"📖 Book Analysis Results:")
+        print(f"   Total paragraphs to translate: {total_paragraphs:,}")
+        print(f"   Total characters: {total_chars:,}")
+        print(f"   Estimated input tokens: {total_tokens:,}")
+        print()
+
+        # Estimate output tokens (typically 1.5-2x input for translations)
+        estimated_output_tokens = int(total_tokens * 1.5)
+        total_estimated_tokens = total_tokens + estimated_output_tokens
+
+        print(f"💡 Token Estimates:")
+        print(f"   Input tokens: {total_tokens:,}")
+        print(f"   Output tokens (estimated): {estimated_output_tokens:,}")
+        print(f"   Total tokens: {total_estimated_tokens:,}")
+        print()
+
+        # Cost estimation (examples for popular models)
+        print(f"💰 Estimated Translation Costs:")
+        print(f"   Note: These are rough estimates. Actual costs may vary.")
+        print()
+
+        # OpenRouter pricing examples (as of 2024)
+        cost_estimates = {
+            "GPT-4 Turbo": {
+                "input_cost_per_1m": 10.00,
+                "output_cost_per_1m": 30.00,
+            },
+            "GPT-4o": {
+                "input_cost_per_1m": 5.00,
+                "output_cost_per_1m": 15.00,
+            },
+            "Claude 3.5 Sonnet": {
+                "input_cost_per_1m": 3.00,
+                "output_cost_per_1m": 15.00,
+            },
+            "Claude 3 Opus": {
+                "input_cost_per_1m": 15.00,
+                "output_cost_per_1m": 75.00,
+            },
+            "Gemini 1.5 Pro": {
+                "input_cost_per_1m": 1.25,
+                "output_cost_per_1m": 5.00,
+            },
+            "Llama 3.1 70B": {
+                "input_cost_per_1m": 0.90,
+                "output_cost_per_1m": 0.90,
+            },
+        }
+
+        for model_name, pricing in cost_estimates.items():
+            input_cost = (total_tokens / 1_000_000) * pricing["input_cost_per_1m"]
+            output_cost = (estimated_output_tokens / 1_000_000) * pricing["output_cost_per_1m"]
+            total_cost = input_cost + output_cost
+            print(f"   {model_name:20} : ${total_cost:.2f} (${input_cost:.2f} input + ${output_cost:.2f} output)")
+
+        print()
+        print(f"✅ Dry run completed. No translation was performed.")
+        print(f"   To proceed with translation, remove the --dry_run flag.")
+        print()
+
+        return {
+            "total_paragraphs": total_paragraphs,
+            "total_chars": total_chars,
+            "input_tokens": total_tokens,
+            "output_tokens": estimated_output_tokens,
+            "total_tokens": total_estimated_tokens,
+        }
 
     def make_bilingual_book(self):
         self.helper = EPUBBookLoaderHelper(

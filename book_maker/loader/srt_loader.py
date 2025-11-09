@@ -28,21 +28,37 @@ class SRTBookLoader(BaseBookLoader):
         context_paragraph_limit=0,
         temperature=1.0,
         source_lang="auto",
+        parallel_workers=1,
+        model_name=None,
+        dry_run=False,
     ) -> None:
         self.srt_name = srt_name
+
+        # Build kwargs for translator initialization
+        translator_kwargs = {
+            'api_base': model_api_base,
+            'temperature': temperature,
+            'source_lang': source_lang,
+        }
+
+        # Add model_name for OpenRouter
+        if model_name:
+            translator_kwargs['model_name'] = model_name
+
+        # Add prompt config kwargs
+        translator_kwargs.update(prompt_config_to_kwargs(
+            {
+                "system": "You are a srt subtitle file translator.",
+                "user": "Translate the following subtitle text into {language}, but keep the subtitle number and timeline and newlines unchanged: \n{text}",
+            }
+        ))
+
         self.translate_model = model(
             key,
             language,
-            api_base=model_api_base,
-            temperature=temperature,
-            source_lang=source_lang,
-            **prompt_config_to_kwargs(
-                {
-                    "system": "You are a srt subtitle file translator.",
-                    "user": "Translate the following subtitle text into {language}, but keep the subtitle number and timeline and newlines unchanged: \n{text}",
-                }
-            ),
+            **translator_kwargs,
         )
+        self.dry_run = dry_run
         self.is_test = is_test
         self.p_to_save = []
         self.bilingual_result = []

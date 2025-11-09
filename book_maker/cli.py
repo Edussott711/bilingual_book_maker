@@ -192,6 +192,21 @@ def main():
         help="You can get Qwen Key from  https://bailian.console.aliyun.com/?tab=model#/api-key",
     )
 
+    # for OpenRouter
+    parser.add_argument(
+        "--openrouter_key",
+        dest="openrouter_key",
+        type=str,
+        help="You can get OpenRouter Key from  https://openrouter.ai/keys",
+    )
+
+    parser.add_argument(
+        "--model_name",
+        dest="model_name",
+        type=str,
+        help="Specify the model name to use with OpenRouter (e.g., 'anthropic/claude-3.5-sonnet', 'openai/gpt-4o')",
+    )
+
     parser.add_argument(
         "--test",
         dest="test",
@@ -204,6 +219,12 @@ def main():
         type=int,
         default=10,
         help="how many paragraphs will be translated for testing",
+    )
+    parser.add_argument(
+        "--dry_run",
+        dest="dry_run",
+        action="store_true",
+        help="analyze the book and estimate token count and translation cost without actually translating",
     )
     parser.add_argument(
         "-m",
@@ -476,6 +497,10 @@ So you are close to reaching the limit. You have to choose your own value, there
         API_KEY = options.xai_key or env.get("BBM_XAI_API_KEY")
     elif options.model.startswith("qwen-"):
         API_KEY = options.qwen_key or env.get("BBM_QWEN_API_KEY")
+    elif options.model == "openrouter":
+        API_KEY = options.openrouter_key or env.get("BBM_OPENROUTER_API_KEY")
+        if not API_KEY:
+            raise Exception("Please provide OpenRouter API key via --openrouter_key or BBM_OPENROUTER_API_KEY environment variable")
     else:
         API_KEY = ""
 
@@ -531,6 +556,8 @@ So you are close to reaching the limit. You have to choose your own value, there
         temperature=options.temperature,
         source_lang=options.source_lang,
         parallel_workers=options.parallel_workers,
+        model_name=options.model_name if hasattr(options, 'model_name') else None,
+        dry_run=options.dry_run if hasattr(options, 'dry_run') else False,
     )
     # other options
     if options.allow_navigable_strings:
@@ -616,7 +643,11 @@ So you are close to reaching the limit. You have to choose your own value, there
     if options.model == "geminipro":
         e.translate_model.set_geminipro_models()
 
-    e.make_bilingual_book()
+    # Check if dry run mode is enabled
+    if options.dry_run:
+        e.analyze_book()
+    else:
+        e.make_bilingual_book()
 
 
 if __name__ == "__main__":

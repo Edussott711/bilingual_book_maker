@@ -10,6 +10,7 @@ from book_maker.translator.tencent_transmart_translator import TencentTranSmart
 from book_maker.translator.custom_api_translator import CustomAPI
 from book_maker.translator.xai_translator import XAIClient
 from book_maker.translator.qwen_translator import QwenTranslator
+from book_maker.translator.openrouter_translator import OpenRouterClient
 
 MODEL_DICT = {
     "openai": ChatGPTAPI,
@@ -40,5 +41,6 @@ MODEL_DICT = {
     "qwen": QwenTranslator,
     "qwen-mt-turbo": QwenTranslator,
     "qwen-mt-plus": QwenTranslator,
+    "openrouter": OpenRouterClient,
     # add more here
 }

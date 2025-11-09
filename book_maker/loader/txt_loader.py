@@ -24,16 +24,31 @@ class TXTBookLoader(BaseBookLoader):
         temperature=1.0,
         source_lang="auto",
         parallel_workers=1,
+        model_name=None,
+        dry_run=False,
     ) -> None:
         self.txt_name = txt_name
+
+        # Build kwargs for translator initialization
+        translator_kwargs = {
+            'api_base': model_api_base,
+            'temperature': temperature,
+            'source_lang': source_lang,
+        }
+
+        # Add model_name for OpenRouter
+        if model_name:
+            translator_kwargs['model_name'] = model_name
+
+        # Add prompt config kwargs
+        translator_kwargs.update(prompt_config_to_kwargs(prompt_config))
+
         self.translate_model = model(
             key,
             language,
-            api_base=model_api_base,
-            temperature=temperature,
-            source_lang=source_lang,
-            **prompt_config_to_kwargs(prompt_config),
+            **translator_kwargs,
         )
+        self.dry_run = dry_run
         self.is_test = is_test
         self.p_to_save = []
         self.bilingual_result = []
